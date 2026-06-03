@@ -48,7 +48,21 @@ mask = [res.best_phase_4] == 0 & ...    % the best-matching 4-beat starts on the
 % convert to table
 tbl = struct2table(res(mask)); 
 
+% print the final patterns to console
 patterns = cat(1, res(mask).pat)
+
+%% save metadata 
+
+% save info for each rhythm in a csv file 
+tbl.rhythm = [1:size(tbl,1)]'; 
+tbl = tbl(:, { 'rhythm', 'pat', 'C_4', 'C_3', 'best_phase_4',  'best_phase_3'}); 
+pattern_str = {}; 
+for i=1:size(tbl,1)
+    pattern_str{i} = num2str( tbl{i,'pat'}); 
+end
+tbl.pat = pattern_str'; 
+
+writetable(tbl, 'tbl.csv')
 
 
 %% synthesize audio 
@@ -78,19 +92,6 @@ for i_pat=1:size(patterns, 1)
     audiowrite(fname, s, fs); 
 
 end
-
-% save metadata for each rhythm in a csv file 
-tbl.rhythm = [1:size(tbl,1)]'; 
-tbl = tbl(:, { 'rhythm', 'pat', 'C_4', 'C_3', 'best_phase_4',  'best_phase_3'}); 
-pattern_str = {}; 
-for i=1:size(tbl,1)
-    pattern_str{i} = num2str( tbl{i,'pat'}); 
-end
-tbl.pat = pattern_str'; 
-
-writetable(tbl, 'tbl.csv')
-
-
 
 
 
