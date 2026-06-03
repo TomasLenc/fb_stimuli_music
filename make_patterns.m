@@ -1,84 +1,23 @@
 
 clear
 
-addpath(genpath('/Users/tomaslenc/projects_git/rnb_tools')); 
-addpath(genpath('/Users/tomaslenc/projects_git/ftrsa')); 
+% add the rnb_tools library (download from: https://github.com/TomasLenc/rnb_tools)
+addpath(genpath('/Users/tomaslenc/projects_git/rnb_tools/src')); 
 
+%% generate  
 
-%% grahn 
-
-% iois = {
-%     '31413'
-%     '41331'
-%     '43113'
-%     '22413'
-%     '31422'
-%     '43122'
-% };
-
-iois = {
-    '112314'
-    '211134'
-    '211413'
-    '411231'
-    '112422'
-    '211224'
-    '222114'
-    '422112'
-    '221331'
-    '223113'
-    '311322'
-    '312213'
-};
-
-
-
-rhythms_ioi = []; 
-rhythms_pat = []; 
-
-for i_rhythm=1:size(iois,1)
-
-    l = iois{i_rhythm}; 
-
-    l(isspace(l)) = []; 
-    pat = zeros(1,length(l)); 
-    c = 0; 
-    pat(c+1) = 1; 
-    for i=1:length(l)
-        c = c + str2num(l(i)); 
-        pat(c+1) = 1; 
-    end
-    % remove last sound event
-    pat(end) = []; 
-
-    rhythms_ioi{i_rhythm, 1} = diff(find(pat)); 
-    rhythms_pat{i_rhythm, 1} = pat; 
-
-end
-
-cat(1, rhythms_pat{:})
-
-
-% get C-score 
-for i=1:length(rhythms_pat)
-    [C_min, best_phase, accents, C_all] = syncopation_pe(rhythms_pat{i}, 4); 
-    fprintf('rhythm-%d C = %d (phase = %d)\n', i, C_min, best_phase);     
-end
-    
-
-
-
-%%
-%%
-%% generate yourself 
-
-
+% number of gridpoints in the pattern
 N = 12; 
+% number of gridpoints with a sound event
 k = 6; 
 
-patterns_all = generate_rhythms(N, k, 'max_group', 3, 'max_silence', 3, 'remove_rotations', false); 
+% generate all possible rhythmic patterns 
+patterns_all = generate_rhythms(N, k, ...
+    'max_group', 3,... % maximum number of successive sound events
+    'max_silence', 3,... % maximum number of successive silent grid points
+    'remove_rotations', false); % remove patterns that are cyclical shifts of one another 
 
-%%
+%% get syncopation scores
 
 res = []; 
 
@@ -86,49 +25,61 @@ for i_pat=1:size(patterns_all, 1)
 
     res(i_pat).pat = patterns_all(i_pat,:); 
 
+    % Povel-Essens Cscore assuming beat period of 4 grid points  
     [C_min, best_phase, accents, C_all] = syncopation_pe(res(i_pat).pat, 4); 
     res(i_pat).C_4 = C_min; 
     res(i_pat).best_phase_4 = best_phase; 
     
+    % Povel-Essens Cscore assuming beat period of 3 grid points  
     [C_min, best_phase, accents, C_all] = syncopation_pe(res(i_pat).pat, 3); 
     res(i_pat).C_3 = C_min; 
     res(i_pat).best_phase_3 = best_phase; 
         
 end
 
-%%
+%% subset patterns based on syncopation scores
 
-mask = [res.best_phase_4] == 0 & [res.C_4] <= 3 & [res.C_4] > 0 & [res.C_3] > [res.C_4]; 
+% crate a mask for patterns that match the criteria
+mask = [res.best_phase_4] == 0 & ...    % the best-matching 4-beat starts on the first event
+       [res.C_4] <= 3 & ...             % small syncopation score for 4-beat
+       [res.C_4] > 0 & ...              % but not 0 (remove almost isochronous patterns)
+       [res.C_3] > [res.C_4];           % large syncopation score for 3-beat (prevent triple meter)
 
+% convert to table
 tbl = struct2table(res(mask)); 
 
 patterns = cat(1, res(mask).pat)
 
 
+%% synthesize audio 
 
-%%
-
+% total duration of the pattern
 pattern_dur = 2.5; 
 
+% duration of one gridpoint (determined by pattern duration and number of
+% gridpoints)
 grid_ioi = pattern_dur / N; 
 
+% load sound event audio waveform 
 [s_event, fs] = audioread('ta_synthesised.wav'); 
 
+% prepare empty output directory
 if isdir('out')
     rmdir('out', 's')
 end
 mkdir('out'); 
 
+% synthesize each pattern and save as wav
 for i_pat=1:size(patterns, 1)
     
     [s, t] = get_s(patterns(i_pat,:), grid_ioi, fs, 'ir', s_event); 
 
-    fname = sprintf('out/rhythm-%02d.wav', i_pat); 
+    fname = fullfile('out', sprintf('rhythm-%02d.wav', i_pat)); 
     audiowrite(fname, s, fs); 
 
 end
 
-
+% save metadata for each rhythm in a csv file 
 tbl.rhythm = [1:size(tbl,1)]'; 
 tbl = tbl(:, { 'rhythm', 'pat', 'C_4', 'C_3', 'best_phase_4',  'best_phase_3'}); 
 pattern_str = {}; 
